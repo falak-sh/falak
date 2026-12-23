@@ -280,7 +280,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		_ = os.MkdirAll(filepath.Dir(cfg.OTLPSocket), 0o755)
 	}
 	log = log.With("agent_id", id.State.AgentID)
-	client := transport.New(id.State.Endpoints.API, id.TLSConfig())
+	client := transport.New(id.State.Endpoints.API, id)
 	client.UserAgent = "falak-agent/" + version.Version
 	client.Session = transport.NewSessionID()
 	client.AgentID, client.Log = id.State.AgentID, log.With("component", "transport")
@@ -305,7 +305,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	comps := Build(Deps{
 		Config: cfg, FS: fs, Runner: r, Insights: client, Requests: client, Captures: client, Telemetry: tel, Logger: log,
-		RelayBase: id.State.Endpoints.API, RelayHTTP: transport.NewHTTP1Client(id.TLSConfig()),
+		RelayBase: id.State.Endpoints.API, RelayHTTP: transport.NewHTTP1Client(id),
 		ControlPlane: protect.ResolveHosts(id.State.Endpoints.API, id.State.Endpoints.OTLP, cfg.PanelURL),
 		RestartAgent: func() error {
 			// --no-block queues the restart so the upgrade command's finished event is flushed first.

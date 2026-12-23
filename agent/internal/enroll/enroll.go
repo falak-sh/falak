@@ -253,8 +253,8 @@ func writeSecret(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// Identity holds the live client certificate and is safe for concurrent use; renewal swaps it
-// in place so the mTLS transport picks up the new cert on the next handshake.
+// Identity holds the live client certificate and is safe for concurrent use; renewal swaps it in place. Only new TLS
+// handshakes present the new cert: package transport stops using the older connections (see its identityTransport).
 type Identity struct {
 	paths Paths
 	cert  atomic.Pointer[tls.Certificate]
@@ -285,18 +285,43 @@ func Load(p Paths) (*Identity, error) {
 }
 
 func (id *Identity) reload() error {
+	c, err := id.read()
+	if err != nil {
+		return err
+	}
+	id.store(c)
+	return nil
+}
+
+// Reload loads the certificate on disk when it is this agent's and expires later than the current one, and reports
+// whether it did. Another agent's identity (a new install command) is left to the restart that follows it.
+func (id *Identity) Reload() (bool, error) {
+	c, err := id.read()
+	if err != nil {
+		return false, err
+	}
+	current := id.leaf.Load()
+	if c.Leaf.Subject.CommonName != current.Subject.CommonName || !c.Leaf.NotAfter.After(current.NotAfter) {
+		return false, nil
+	}
+	id.store(c)
+	return true, nil
+}
+
+func (id *Identity) read() (*tls.Certificate, error) {
 	c, err := tls.LoadX509KeyPair(id.paths.Cert(), id.paths.Key())
 	if err != nil {
-		return err
+		return nil, err
 	}
-	leaf, err := x509.ParseCertificate(c.Certificate[0])
-	if err != nil {
-		return err
+	if c.Leaf, err = x509.ParseCertificate(c.Certificate[0]); err != nil {
+		return nil, err
 	}
-	c.Leaf = leaf
-	id.cert.Store(&c)
-	id.leaf.Store(leaf)
-	return nil
+	return &c, nil
+}
+
+func (id *Identity) store(c *tls.Certificate) {
+	id.cert.Store(c)
+	id.leaf.Store(c.Leaf)
 }
 
 // TLSConfig returns an mTLS client config pinned to the Falak CA.

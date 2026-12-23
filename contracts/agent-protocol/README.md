@@ -14,6 +14,10 @@ Both sides validate against these schemas in their test suites.
    request did not come from a trusted proxy). Agents log `agent_revoked` as one clear, rate-limited error and back
    off; control planes before it send no `error` (a plain `401`).
 3. Certs are valid 90 days; the agent renews via `POST /agent/v1/renew` (new CSR, authenticated by the current cert) when < 30 days remain.
+   The old cert is revoked at the first request with the new one, or 7 days after the renewal. A client certificate
+   belongs to the TLS connection, so after a renewal the agent sends every new request on a new connection; requests in
+   progress finish on the old one. On `certificate_expired` or `certificate_revoked` it loads a newer certificate from
+   disk, if there is one, and sends the request once more.
 
 ## Endpoints
 | Method | Path | Body | Response |

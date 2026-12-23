@@ -201,6 +201,32 @@ func TestRenewal(t *testing.T) {
 	if err != nil || id2.Fingerprint() != id.Fingerprint() {
 		t.Fatalf("persisted renewal mismatch: %v", err)
 	}
+	// Reload takes a newer certificate from disk, never an older one or another agent's.
+	stale, _ := Load(p)
+	sign := func(cn string, validity time.Duration) RenewFunc {
+		return func(_ context.Context, csr []byte) ([]byte, error) {
+			return []byte(ca.sign(t, string(csr), cn, validity)), nil
+		}
+	}
+	reload := func(want bool) {
+		t.Helper()
+		before := stale.Fingerprint()
+		got, err := stale.Reload()
+		if err != nil || got != want || (stale.Fingerprint() != before) != want {
+			t.Fatalf("reloaded=%v err=%v, want %v", got, err, want)
+		}
+	}
+	reload(false)
+	for _, c := range []struct {
+		cn       string
+		validity time.Duration
+		want     bool
+	}{{agentID, 91 * 24 * time.Hour, true}, {agentID, 80 * 24 * time.Hour, false}, {"another agent", 95 * 24 * time.Hour, false}, {agentID, 92 * 24 * time.Hour, true}} {
+		if err := id.Renew(context.Background(), sign(c.cn, c.validity)); err != nil {
+			t.Fatal(err)
+		}
+		reload(c.want)
+	}
 	// A failed renewal (cert for a foreign key) keeps the current identity.
 	fp := id.Fingerprint()
 	err = id.Renew(context.Background(), func(ctx context.Context, _ []byte) ([]byte, error) {

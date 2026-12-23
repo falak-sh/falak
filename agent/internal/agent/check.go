@@ -66,7 +66,7 @@ func Check(ctx context.Context, o CheckOptions) error {
 	if u, err := url.Parse(api); err == nil && u.Host != "" {
 		host = u.Host
 	}
-	client := transport.New(api, id.TLSConfig())
+	client := transport.New(api, id)
 	client.UserAgent = "falak-agent/" + version.Version + " (check)"
 	// No session header: this is not the running agent and must not look like a restart of it.
 

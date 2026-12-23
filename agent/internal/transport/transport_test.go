@@ -357,6 +357,13 @@ func mkCert(t *testing.T, tpl *x509.Certificate, parent *x509.Certificate, paren
 	return c, k
 }
 
+// fixedIdentity is an identity whose certificate never changes.
+type fixedIdentity struct{ conf *tls.Config }
+
+func (f fixedIdentity) TLSConfig() *tls.Config { return f.conf }
+func (fixedIdentity) Fingerprint() string      { return "" }
+func (fixedIdentity) Reload() (bool, error)    { return false, nil }
+
 func TestMutualTLSPinnedToCA(t *testing.T) {
 	now := time.Now()
 	caTpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Falak CA"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
@@ -378,7 +385,7 @@ func TestMutualTLSPinnedToCA(t *testing.T) {
 	clientTLS := &tls.Config{RootCAs: pool, GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		return &tls.Certificate{Certificate: [][]byte{cliCert.Raw}, PrivateKey: cliKey}, nil
 	}}
-	c := New(srv.URL+"/agent/v1", clientTLS)
+	c := New(srv.URL+"/agent/v1", fixedIdentity{clientTLS})
 	if _, err := c.Poll(context.Background(), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +396,7 @@ func TestMutualTLSPinnedToCA(t *testing.T) {
 	other, _ := mkCert(t, &x509.Certificate{SerialNumber: big.NewInt(9), Subject: pkix.Name{CommonName: "Other"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}, nil, nil)
 	op := x509.NewCertPool()
 	op.AddCert(other)
-	bad := New(srv.URL+"/agent/v1", &tls.Config{RootCAs: op, GetClientCertificate: clientTLS.GetClientCertificate})
+	bad := New(srv.URL+"/agent/v1", fixedIdentity{&tls.Config{RootCAs: op, GetClientCertificate: clientTLS.GetClientCertificate}})
 	if _, err := bad.Poll(context.Background(), 0); err == nil {
 		t.Fatal("expected TLS verification failure with a foreign CA pin")
 	}
@@ -457,7 +464,7 @@ func TestRetryAfterParsed(t *testing.T) {
 
 // A dead HTTP/2 connection (the control plane moved to a new IP) must be detected by pings, not reused forever.
 func TestNewPingsIdleHTTP2Connections(t *testing.T) {
-	tr := New("https://agents.falak.test/agent/v1", &tls.Config{}).hc.Transport.(*http.Transport)
+	tr, _ := New("https://agents.falak.test/agent/v1", fixedIdentity{&tls.Config{}}).hc.Transport.(*identityTransport).use()
 	if tr.HTTP2 == nil || tr.HTTP2.SendPingTimeout <= 0 || tr.HTTP2.PingTimeout <= 0 {
 		t.Fatalf("HTTP/2 health checks are off: %+v", tr.HTTP2)
 	}
