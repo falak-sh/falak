@@ -66,7 +66,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 FROM ${PHP_IMAGE} AS base
 # php.ini (FrankenPHP) and php-cli.ini (CLI SAPI: artisan, Horizon, Reverb, scheduler) differ only in OPcache.
 COPY deploy/control-plane/php-server.ini deploy/control-plane/php-cli.ini /tmp/falak-ini/
-RUN install-php-extensions pdo_pgsql redis pcntl intl zip bcmath gmp sockets opcache \
+# redis is pinned: this image's install-php-extensions cannot build 6.4.0 (it turns phpser on by mistake).
+RUN install-php-extensions pdo_pgsql redis-6.3.0 pcntl intl zip bcmath gmp sockets opcache \
  && cat "$PHP_INI_DIR/php.ini-production" /tmp/falak-ini/php-server.ini > "$PHP_INI_DIR/php.ini" \
  && cat "$PHP_INI_DIR/php.ini-production" /tmp/falak-ini/php-cli.ini > "$PHP_INI_DIR/php-cli.ini" \
  && rm -rf /tmp/falak-ini && mkdir -p /tmp/falak-opcache

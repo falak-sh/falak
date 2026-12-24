@@ -61,38 +61,42 @@ func NewSessionID() string {
 	return "s-" + hex.EncodeToString(b[:])
 }
 
-// New creates a client; tlsConf should come from enroll.Identity.TLSConfig().
-func New(apiBase string, tlsConf *tls.Config) *Client {
-	tr := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		DialContext:         (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		TLSClientConfig:     tlsConf,
-		TLSHandshakeTimeout: 15 * time.Second,
-		MaxIdleConnsPerHost: 4,
-		IdleConnTimeout:     90 * time.Second,
-		ForceAttemptHTTP2:   true,
-		// Ping a quiet HTTP/2 connection and drop it when the ping goes unanswered: without this a connection to an
-		// address that vanished (the control plane moved to a new IP) is reused forever and every request times out.
-		HTTP2: &http.HTTP2Config{SendPingTimeout: 30 * time.Second, PingTimeout: 10 * time.Second},
-	}
-	return NewWithHTTPClient(apiBase, &http.Client{Transport: tr})
+// New creates a client that authenticates with id's current certificate (see identityTransport).
+func New(apiBase string, id Identity) *Client {
+	return NewWithHTTPClient(apiBase, &http.Client{Transport: newIdentityTransport(id, func(tlsConf *tls.Config) *http.Transport {
+		return &http.Transport{
+			Proxy:               http.ProxyFromEnvironment,
+			DialContext:         (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			TLSClientConfig:     tlsConf,
+			TLSHandshakeTimeout: 15 * time.Second,
+			MaxIdleConnsPerHost: 4,
+			IdleConnTimeout:     90 * time.Second,
+			ForceAttemptHTTP2:   true,
+			// Ping a quiet HTTP/2 connection and drop it when the ping goes unanswered: without this a connection to an
+			// address that vanished (the control plane moved to a new IP) is reused forever and every request times out.
+			HTTP2: &http.HTTP2Config{SendPingTimeout: 30 * time.Second, PingTimeout: 10 * time.Second},
+		}
+	})})
 }
 
 // NewHTTP1Client returns a client with the same mTLS identity that speaks HTTP/1.1 only (no h2 in ALPN): the
 // terminal relay's WebSocket upgrade needs it. The transport's timeouts bound the handshake; the connection itself
 // lives as long as the WebSocket.
-func NewHTTP1Client(tlsConf *tls.Config) *http.Client {
-	tc := tlsConf.Clone()
-	tc.NextProtos = []string{"http/1.1"}
-	return &http.Client{Transport: &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		TLSClientConfig:       tc,
-		TLSHandshakeTimeout:   15 * time.Second,
-		ResponseHeaderTimeout: 15 * time.Second,
-		ForceAttemptHTTP2:     false,
-		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
-	}}
+func NewHTTP1Client(id Identity) *http.Client {
+	return &http.Client{Transport: newIdentityTransport(id, func(tlsConf *tls.Config) *http.Transport {
+		tlsConf = tlsConf.Clone()
+		tlsConf.NextProtos = []string{"http/1.1"}
+		return &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			TLSClientConfig:       tlsConf,
+			TLSHandshakeTimeout:   15 * time.Second,
+			ResponseHeaderTimeout: 15 * time.Second,
+			IdleConnTimeout:       90 * time.Second,
+			ForceAttemptHTTP2:     false,
+			TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
+		}
+	})}
 }
 
 // NewWithHTTPClient uses a caller-provided http.Client (tests).
@@ -212,13 +216,7 @@ func (c *Client) doWith(ctx context.Context, method, path, ctype string, body []
 		if len(b) > 512 {
 			b = b[:512]
 		}
-		se := &StatusError{Code: resp.StatusCode, Body: b}
-		var shape struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(out, &shape) == nil {
-			se.Reason = shape.Error
-		}
+		se := &StatusError{Code: resp.StatusCode, Body: b, Reason: errorReason(out)}
 		if ra := resp.Header.Get("Retry-After"); ra != "" {
 			if secs, err := strconv.Atoi(strings.TrimSpace(ra)); err == nil && secs > 0 {
 				se.RetryAfter = time.Duration(secs) * time.Second

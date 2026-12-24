@@ -19,7 +19,9 @@ use Falak\Deployments\Events\DeploymentRolledBack;
 use Falak\Deployments\Events\DeploymentStarted;
 use Falak\Deployments\Events\DeploymentSucceeded;
 use Falak\Deployments\Events\ReleaseActivated;
+use Falak\Fleet\Contracts\AgentStatus;
 use Falak\Fleet\Contracts\CommandStatus;
+use Falak\Fleet\Domain\Models\Agent;
 use Falak\Fleet\Events\CommandFinished;
 use Falak\Fleet\Events\CommandOutputReceived;
 use Falak\Sites\Contracts\SiteDirectory;
@@ -571,6 +573,25 @@ it('resumes a deployment whose command events were lost', function () {
 
     expect($world->agents->dispatched('deploy.fetch'))->toHaveCount(1)
         ->and($deployment->refresh()->status)->toBe(DeploymentStatus::Deploying);
+});
+
+it('says in the log that a step waits for an offline agent', function () {
+    $world = deploy_world(servers: 2);
+
+    foreach ([AgentStatus::Offline, AgentStatus::Online] as $index => $status) {
+        Agent::factory()->create(['server_id' => $world->servers[$index]->id, 'organization_id' => $world->organization->id,
+            'status' => $status, 'last_heartbeat_at' => '2026-12-23 16:59:30']);
+    }
+
+    $deployment = deploy($world);
+    $world->builds->succeed();
+    deploy_run_all($world->agents);
+
+    $notes = OutputLine::query()->where('deployment_id', $deployment->id)->where('data', 'like', '%agent is offline%')->get();
+    expect($deployment->refresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($notes->pluck('server_id')->unique()->all())->toBe([$world->servers[0]->id])
+        ->and($notes[0]->data)->toContain('(last seen 2026-12-23 16:59 UTC). This step starts when the agent reconnects')
+        ->and($notes[0]->stream)->toBe('stderr');
 });
 
 it('records agent output per server and phase', function () {

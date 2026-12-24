@@ -51,7 +51,8 @@ func GenerateDockerfile(p Plan) (string, error) {
 			w("")
 		}
 		w("FROM dunglas/frankenphp:1-php%s", firstNonEmpty(p.PHPVersion, "8.4"))
-		w("RUN install-php-extensions pdo_mysql pdo_pgsql redis intl zip bcmath pcntl opcache")
+		// redis is pinned: the image's install-php-extensions cannot build 6.4.0 (it turns phpser on by mistake).
+		w("RUN install-php-extensions pdo_mysql pdo_pgsql redis-6.3.0 intl zip bcmath pcntl opcache")
 		w("COPY --from=composer:2 /usr/bin/composer /usr/bin/composer")
 		w("WORKDIR /app")
 		w("COPY . .")

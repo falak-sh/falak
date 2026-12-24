@@ -3,6 +3,7 @@
 namespace Falak\Deployments\Application\Orchestration;
 
 use Closure;
+use DateTimeZone;
 use Falak\Builds\Contracts\BuildService;
 use Falak\Builds\Contracts\BuildStatus;
 use Falak\Builds\Contracts\Data\BuildRequest;
@@ -33,7 +34,9 @@ use Falak\Deployments\Events\DeploymentSucceeded;
 use Falak\Deployments\Events\DeploymentUpdated;
 use Falak\Deployments\Events\ReleaseActivated;
 use Falak\Edge\Contracts\EdgeRoutes;
+use Falak\Fleet\Contracts\AgentDirectory;
 use Falak\Fleet\Contracts\AgentGateway;
+use Falak\Fleet\Contracts\AgentStatus;
 use Falak\Fleet\Contracts\Exceptions\AgentUnavailable;
 use Falak\Fleet\Contracts\Exceptions\InvalidCommandPayload;
 use Falak\Fleet\Contracts\Exceptions\UnknownCommandType;
@@ -90,6 +93,7 @@ final class Orchestrator
         private readonly ComposeSites $compose,
         private readonly FunctionSources $functions,
         private readonly Secrets $secrets,
+        private readonly AgentDirectory $directory,
     ) {}
 
     // ---- entry points -------------------------------------------------------------------------
@@ -846,6 +850,23 @@ final class Orchestrator
 
         $step->forceFill(['command_id' => $handles[0]->id, 'command_type' => $handles[0]->type, 'idempotency_key' => $handles[0]->idempotencyKey])->save();
         $this->log->note($deployment->id, '→ '.$step->label(), $step);
+        $this->noteOfflineAgent($deployment, $step);
+    }
+
+    /**
+     * A command for an offline agent stays queued until the agent is back or Fleet gives up on it: say so, else the
+     * deployment looks stuck.
+     */
+    private function noteOfflineAgent(Deployment $deployment, DeploymentStep $step): void
+    {
+        $agent = $this->directory->forServer((string) $step->server_id);
+
+        if ($agent === null || $agent->status !== AgentStatus::Offline) {
+            return;
+        }
+
+        $since = $agent->lastHeartbeatAt === null ? '' : ' (last seen '.$agent->lastHeartbeatAt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i').' UTC)';
+        $this->log->note($deployment->id, "The server's agent is offline{$since}. This step starts when the agent reconnects, and fails if it stays offline. Check falak-agent on the server.", $step, 'stderr');
     }
 
     private function fail(Deployment $deployment, ?DeploymentStep $step, string $error): void

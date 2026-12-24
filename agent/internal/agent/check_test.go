@@ -43,6 +43,13 @@ func TestCheckReasonsFor401(t *testing.T) {
 	}
 }
 
+// fixedIdentity is an identity with a TLS config of the test's choosing.
+type fixedIdentity struct{ conf *tls.Config }
+
+func (f fixedIdentity) TLSConfig() *tls.Config { return f.conf }
+func (fixedIdentity) Fingerprint() string      { return "" }
+func (fixedIdentity) Reload() (bool, error)    { return false, nil }
+
 // Real handshakes over TCP: a peer's alert arrives as *net.OpError{Op: "remote error"}, and every client failure
 // is wrapped in *url.Error (a net.Error), so TLS problems must be recognised before "cannot reach".
 func TestCheckReasonsForTLSAndNetworkFailures(t *testing.T) {
@@ -56,7 +63,7 @@ func TestCheckReasonsForTLSAndNetworkFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	ping := func(url string, tc *tls.Config) error {
-		_, err := transport.New(url, tc).Ping(context.Background())
+		_, err := transport.New(url, fixedIdentity{tc}).Ping(context.Background())
 		return err
 	}
 	other := newFakeFleet(t) // another Falak install: another CA
