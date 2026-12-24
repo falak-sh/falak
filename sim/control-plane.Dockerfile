@@ -12,7 +12,8 @@ ARG PHP_IMAGE=dunglas/frankenphp:1.13.2-php8.4-trixie
 # --- base: PHP runtime + extensions ---------------------------------------------------
 FROM ${PHP_IMAGE} AS base
 COPY --from=deploy php-server.ini php-cli.ini /tmp/falak-ini/
-RUN install-php-extensions pdo_pgsql redis pcntl intl zip bcmath gmp sockets opcache \
+# redis is pinned: this image's install-php-extensions cannot build 6.4.0 (it turns phpser on by mistake).
+RUN install-php-extensions pdo_pgsql redis-6.3.0 pcntl intl zip bcmath gmp sockets opcache \
  && cat "$PHP_INI_DIR/php.ini-production" /tmp/falak-ini/php-server.ini > "$PHP_INI_DIR/php.ini" \
  && cat "$PHP_INI_DIR/php.ini-production" /tmp/falak-ini/php-cli.ini > "$PHP_INI_DIR/php-cli.ini" \
  && rm -rf /tmp/falak-ini && mkdir -p /tmp/falak-opcache
