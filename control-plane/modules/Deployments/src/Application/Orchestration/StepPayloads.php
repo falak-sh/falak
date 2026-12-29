@@ -587,6 +587,7 @@ final class StepPayloads
 
     /**
      * FALAK_* variables for deploy script sections (plus exposed site environment and FALAK_VAR_*).
+     * Only the site's configured variables are resolved: commit, branch and FALAK_VAR_* values pass as written.
      *
      * @return array<string, string>
      */
@@ -611,7 +612,9 @@ final class StepPayloads
             $context[$key] = (string) $value;
         }
 
-        $variables = $this->resolved($site, $this->sites->deployVariables($site->id, $serverId, $context));
+        $all = $this->sites->deployVariables($site->id, $serverId, $context);
+        $runtime = array_intersect_key($all, $context);
+        $variables = [...$this->resolved($site, array_diff_key($all, $runtime)), ...$runtime];
         $variables['FALAK_SITE_ID'] = (string) self::upper($site->id);
         $variables['FALAK_SERVER_ID'] = (string) self::upper($serverId);
 

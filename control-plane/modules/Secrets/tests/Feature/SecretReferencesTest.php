@@ -1,10 +1,14 @@
 <?php
 
+use Falak\Deployments\Application\Actions\TriggerDeployment;
+use Falak\Deployments\Application\Orchestration\StepPayloads;
 use Falak\Deployments\Domain\Enums\DeploymentStatus;
+use Falak\Deployments\Domain\Enums\Trigger;
 use Falak\Projects\Contracts\VariableReferences;
 use Falak\Secrets\Contracts\AccessorType;
 use Falak\Secrets\Contracts\SecretScope;
 use Falak\Secrets\Domain\Models\AccessLogEntry;
+use Falak\Sites\Contracts\SiteDirectory;
 
 require_once __DIR__.'/../Support/helpers.php';
 
@@ -88,4 +92,30 @@ it('fails the deployment with a clear error when a secret is missing', function 
     expect($deployment->status)->toBe(DeploymentStatus::Failed)
         ->and($deployment->error)->toContain('Unresolved variable references: STRIPE_SECRET: secret STRIPE_SECRET is not defined for this service')
         ->and($world->agents->dispatched('deploy.prepare'))->toBe([]);
+});
+
+it('passes commit, branch and FALAK_VAR_* values to deploy scripts without resolving references in them', function () {
+    $world = secrets_deploy_world(['APP_KEY' => 'base64:k']);
+    secrets_create($world->organization, 'ORG_ONLY', 'sk_live_abc');
+    $site = app(SiteDirectory::class)->find($world->site->id);
+
+    $deployment = app(TriggerDeployment::class)(
+        $site,
+        Trigger::Hook,
+        branch: 'x-${{ secrets.ORG_ONLY }}',
+        commit: str_repeat('a', 40),
+        message: 'fix ${{ secrets.ORG_ONLY }} and ${{ nope.KEY }}',
+        author: 'mallory ${{ secrets.ORG_ONLY }}',
+        variables: ['FALAK_VAR_X' => '${{ secrets.ORG_ONLY }}'],
+    );
+
+    $env = app(StepPayloads::class)->scriptEnvironment($deployment, $site, $world->servers[0]->id);
+
+    expect($env['FALAK_COMMIT_MESSAGE'])->toBe('fix ${{ secrets.ORG_ONLY }} and ${{ nope.KEY }}')
+        ->and($env['FALAK_COMMIT_AUTHOR'])->toBe('mallory ${{ secrets.ORG_ONLY }}')
+        ->and($env['FALAK_AUTHOR'])->toBe('mallory ${{ secrets.ORG_ONLY }}')
+        ->and($env['FALAK_BRANCH'])->toBe('x-${{ secrets.ORG_ONLY }}')
+        ->and($env['FALAK_VAR_X'])->toBe('${{ secrets.ORG_ONLY }}')
+        ->and(implode("\n", $env))->not->toContain('sk_live_abc')
+        ->and(AccessLogEntry::query()->count())->toBe(0);
 });
