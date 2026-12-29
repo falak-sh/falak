@@ -1,5 +1,5 @@
 {
-  "go_image": "golang:1.27-trixie@sha256:fbb7ae40b62ff8afe31662df570d39b4f5052ac32b90dae8e60d7657a20a74f4",
+  "go_image": "golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50",
   "images": [
     {"engine": "postgres", "version": "15", "base": "postgres:15-bookworm@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae", "platforms": "linux/amd64,linux/arm64"},
     {"engine": "postgres", "version": "16", "base": "postgres:16-bookworm@sha256:0ea6700a3b4f0ae6ce746519073558aed4d88a79d8d07622a9a644946c7319c4", "platforms": "linux/amd64,linux/arm64"},
